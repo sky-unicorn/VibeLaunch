@@ -55,9 +55,11 @@ VibeLaunch/
 powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 ```
 
-脚本会在 `C:\Users\<用户名>\Desktop\222\` 下生成 `add-vibe-coding-menu.reg`，随后按方式一导入即可。
+脚本会**自动识别当前系统**：
+- **Windows 11**：生成的 `.reg` 包含经典右键菜单补丁（CLSID `{86ca1aa0-…}`），让自定义菜单默认可见。
+- **Windows 10**：自动**跳过**该补丁（Win10 本就是经典菜单，无需此键），生成的 `.reg` 干净无残留。
 
-> 如需修改菜单文字、命令或目标命令行工具，直接编辑对应 `.ps1` 脚本中的字符串变量后重新生成。
+输出文件位于脚本同级目录（`add-vibe-coding-menu.reg` / `remove-vibe-coding-menu.reg`），随后按方式一导入即可。默认输出路径写在脚本里的 `$outputDir`，如需修改请改那里。
 
 ---
 
@@ -104,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 
 - **修改注册表有风险**，导入前建议了解 `.reg` 文件内容。本项目仅写入上述明确的几个键，可随时通过 `remove` 脚本完整还原。
 - 经典菜单补丁（CLSID `{86ca1aa0-...}`）会影响**所有**右键菜单的展示样式（全局生效），这是 Windows 11 社区广泛采用的方案；卸载脚本会一并还原。
-- 生成脚本默认输出到作者本地路径 `C:\Users\liuti\Desktop\222\`，如需更换目录请修改 `.ps1` 中的 `$outputDir` 变量。
+- 生成脚本默认输出到**脚本同级目录**（不再是旧的 `Desktop\222\`）；如需更换，修改 `.ps1` 中的 `$outputDir` 变量即可。
 
 ---
 
