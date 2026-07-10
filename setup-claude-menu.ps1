@@ -1,11 +1,11 @@
 # setup-claude-menu.ps1
 # VibeLaunch - generate add / remove .reg files for the "Open with Vibe Coding" context menu.
 #
-# Auto-detects Windows 10 vs Windows 11:
-#   - Windows 11: includes the classic-context-menu patch (CLSID {86ca1aa0-...}) so custom
-#                 menu items show up directly, bypassing "Show more options".
-#   - Windows 10: skips that patch (Win10 already uses the classic menu, so the key would be
-#                 a useless leftover - omitted on purpose).
+# Auto-detects:
+#   - Windows 10 vs Windows 11 (Win11 gets classic-menu patch)
+#   - Whether `claude` (Claude Code) and/or `codex` (Codex CLI) are on PATH.
+#     Only menu items for installed tools are generated.
+#     If neither is found, the script exits with an error.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 
@@ -25,6 +25,33 @@ if (-not $outputDir) { $outputDir = Split-Path -Parent $MyInvocation.MyCommand.P
 $addFile    = Join-Path $outputDir 'add-vibe-coding-menu.reg'
 $removeFile = Join-Path $outputDir 'remove-vibe-coding-menu.reg'
 
+# ---- Detect installed tools ----
+$hasClaude = $null -ne (Get-Command 'claude' -ErrorAction SilentlyContinue)
+$hasCodex  = $null -ne (Get-Command 'codex'  -ErrorAction SilentlyContinue)
+
+Write-Host ''
+if ($hasClaude) {
+    Write-Host '[OK]  claude  (Claude Code) - detected on PATH' -ForegroundColor Green
+} else {
+    Write-Host '[--]  claude  (Claude Code) - NOT found on PATH, skipping' -ForegroundColor Yellow
+}
+if ($hasCodex) {
+    Write-Host '[OK]  codex   (Codex CLI)   - detected on PATH' -ForegroundColor Green
+} else {
+    Write-Host '[--]  codex   (Codex CLI)   - NOT found on PATH, skipping' -ForegroundColor Yellow
+}
+Write-Host ''
+
+if (-not $hasClaude -and -not $hasCodex) {
+    Write-Host 'ERROR: Neither claude nor codex was found on PATH.' -ForegroundColor Red
+    Write-Host 'Please install at least one of:' -ForegroundColor Red
+    Write-Host '  - Claude Code:  npm install -g @anthropic-ai/claude-code' -ForegroundColor Red
+    Write-Host '  - Codex CLI:    npm install -g @openai/codex' -ForegroundColor Red
+    Write-Host ''
+    Write-Host 'No .reg files generated.' -ForegroundColor Red
+    exit 1
+}
+
 # ---- Detect OS version (Win11 build >= 22000; most reliable signal). ----
 $osBuild = 0
 try {
@@ -37,6 +64,36 @@ if ($isWin11) {
     Write-Host ("Detected: Windows 11 (Build {0}) - classic-menu patch WILL be included." -f $osBuild) -ForegroundColor Cyan
 } else {
     Write-Host ("Detected: Windows 10 (Build {0}) - classic-menu patch SKIPPED (not needed)." -f $osBuild) -ForegroundColor Cyan
+}
+
+# ---- Build the list of sub-menu items based on what is installed ----
+$subItems = [System.Collections.ArrayList]@()
+$seq = 1
+
+if ($hasClaude) {
+    $key = '{0:D2}open' -f $seq
+    $subItems.AddRange(@(
+        @{ Key = $key; Label = $newSession;         Command = '@="cmd.exe /k \"pushd \"%V\" & claude\""' }
+    ))
+    $seq++
+    $key = '{0:D2}resume' -f $seq
+    $subItems.AddRange(@(
+        @{ Key = $key; Label = $resumeSession;      Command = '@="cmd.exe /k \"pushd \"%V\" & claude -c\""' }
+    ))
+    $seq++
+}
+
+if ($hasCodex) {
+    $key = '{0:D2}codex' -f $seq
+    $subItems.AddRange(@(
+        @{ Key = $key; Label = $newCodexSession;     Command = '@="cmd.exe /k \"pushd \"%V\" & codex\""' }
+    ))
+    $seq++
+    $key = '{0:D2}codexresume' -f $seq
+    $subItems.AddRange(@(
+        @{ Key = $key; Label = $resumeCodexSession;  Command = '@="cmd.exe /k \"pushd \"%V\" & codex resume --last\""' }
+    ))
+    $seq++
 }
 
 # ---- Build add .reg content ----
@@ -62,31 +119,18 @@ foreach ($base in @('Directory\Background\shell\ClaudeCode', 'Directory\shell\Cl
         "`"subcommands`"=`"`""
         "`"Icon`"=`"cmd.exe`""
         ''
-        "[$fullPath\shell\01open]"
-        "@=`"$newSession`""
-        ''
-        "[$fullPath\shell\01open\command]"
-        '@="cmd.exe /k \"pushd \"%V\" & claude\""'
-        ''
-        "[$fullPath\shell\02resume]"
-        "@=`"$resumeSession`""
-        ''
-        "[$fullPath\shell\02resume\command]"
-        '@="cmd.exe /k \"pushd \"%V\" & claude -c\""'
-        ''
-        "[$fullPath\shell\03codex]"
-        "@=`"$newCodexSession`""
-        ''
-        "[$fullPath\shell\03codex\command]"
-        '@="cmd.exe /k \"pushd \"%V\" & codex\""'
-        ''
-        "[$fullPath\shell\04codexresume]"
-        "@=`"$resumeCodexSession`""
-        ''
-        "[$fullPath\shell\04codexresume\command]"
-        '@="cmd.exe /k \"pushd \"%V\" & codex resume --last\""'
-        ''
     ))
+
+    foreach ($item in $subItems) {
+        $lines.AddRange(@(
+            "[$fullPath\shell\$($item.Key)]"
+            "@=`"$($item.Label)`""
+            ''
+            "[$fullPath\shell\$($item.Key)\command]"
+            $item.Command
+            ''
+        ))
+    }
 }
 
 [System.IO.File]::WriteAllText($addFile, ($lines -join "`r`n"), [System.Text.Encoding]::Unicode)
@@ -111,8 +155,15 @@ $removeLines.AddRange(@(
 
 [System.IO.File]::WriteAllText($removeFile, ($removeLines -join "`r`n"), [System.Text.Encoding]::Unicode)
 
-Write-Host "Generated:" -ForegroundColor Green
+# ---- Summary ----
+Write-Host ''
+Write-Host 'Generated:' -ForegroundColor Green
 Write-Host "  - $addFile"
 Write-Host "  - $removeFile"
-Write-Host ""
-Write-Host "Next: double-click add-vibe-coding-menu.reg to import; remove-vibe-coding-menu.reg to uninstall." -ForegroundColor Yellow
+Write-Host ''
+Write-Host 'Menu items included:' -ForegroundColor Green
+foreach ($item in $subItems) {
+    Write-Host "  - $($item.Label)"
+}
+Write-Host ''
+Write-Host 'Next: double-click add-vibe-coding-menu.reg to import; remove-vibe-coding-menu.reg to uninstall.' -ForegroundColor Yellow

@@ -14,6 +14,7 @@ VibeLaunch 通过修改 Windows 注册表，为资源管理器添加一个名为
 - 🧠 **双引擎支持**：
   - **Claude Code**（Anthropic）—— 新建会话 / 恢复上次会话（`claude -c`）
   - **Codex**（OpenAI）—— 新建会话 / 恢复上次会话（`codex resume --last`）
+- 🔍 **按需生成菜单项**：生成脚本会检测 `claude` 和 `codex` 是否在 PATH 中，**只为已安装的工具生成对应子菜单**。只装 Claude 就只出现 Claude 的菜单项，只装 Codex 同理；两者都未安装则直接报错退出，不生成任何菜单。
 - 🪟 **强制经典菜单**：自动应用 Windows 11 经典右键菜单补丁（CLSID `{86ca1aa0-...}`），绕过「显示更多选项」，让自定义菜单默认可见。
 - 🔁 **一键卸载**：附带 `remove` 脚本，干净还原所有注册表项。
 - 🔧 **脚本化生成**：所有 `.reg` 文件均由 PowerShell 脚本动态生成，便于按需定制菜单项。
@@ -56,8 +57,10 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 ```
 
 脚本会**自动识别当前系统**：
-- **Windows 11**：生成的 `.reg` 包含经典右键菜单补丁（CLSID `{86ca1aa0-…}`），让自定义菜单默认可见。
-- **Windows 10**：自动**跳过**该补丁（Win10 本就是经典菜单，无需此键），生成的 `.reg` 干净无残留。
+- **操作系统**：
+  - **Windows 11**：生成的 `.reg` 包含经典右键菜单补丁（CLSID `{86ca1aa0-…}`），让自定义菜单默认可见。
+  - **Windows 10**：自动**跳过**该补丁（Win10 本就是经典菜单，无需此键），生成的 `.reg` 干净无残留。
+- **已安装工具**：检测 `claude` / `codex` 是否在 PATH 中，只为已安装的工具生成对应子项；两者都未安装时报错退出。
 
 输出文件位于脚本同级目录（`add-vibe-coding-menu.reg` / `remove-vibe-coding-menu.reg`），随后按方式一导入即可。默认输出路径写在脚本里的 `$outputDir`，如需修改请改那里。
 
@@ -65,14 +68,16 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 
 ## 📋 菜单项说明
 
-展开「通过 Vibe Coding 打开」后会看到以下 4 个子项：
+展开「通过 Vibe Coding 打开」后，出现的子项**取决于本机已安装哪些工具**。下表列出了完整情况；实际只会看到其中已安装工具对应的那几行：
 
-| 菜单项 | 实际执行的命令 | 说明 |
+| 菜单项 | 实际执行的命令 | 需要安装 |
 | --- | --- | --- |
-| 新建会话 (claude) | `cmd.exe /k "pushd "%V" & claude"` | 在当前目录打开一个全新的 Claude Code 会话 |
-| 恢复会话 (claude -c) | `cmd.exe /k "pushd "%V" & claude -c"` | 恢复最近一次的 Claude Code 对话 |
-| 新建会话 (codex) | `cmd.exe /k "pushd "%V" & codex"` | 在当前目录打开一个全新的 Codex 会话 |
-| 恢复会话 (codex resume --last) | `cmd.exe /k "pushd "%V" & codex resume --last"` | 恢复最近一次的 Codex 会话 |
+| 新建会话 (claude) | `cmd.exe /k "pushd "%V" & claude"` | Claude Code |
+| 恢复会话 (claude -c) | `cmd.exe /k "pushd "%V" & claude -c"` | Claude Code |
+| 新建会话 (codex) | `cmd.exe /k "pushd "%V" & codex"` | Codex CLI |
+| 恢复会话 (codex resume --last) | `cmd.exe /k "pushd "%V" & codex resume --last"` | Codex CLI |
+
+> 子菜单项的序号（`01`、`02`…）由生成脚本按检测到的工具**自动从 01 连续递增**，因此只装一个工具时不会出现跳号。
 
 > `%V` 会被 Windows 替换为右键目标文件夹的路径，`pushd` 将其设为命令行工作目录。
 
@@ -91,7 +96,8 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 | **Claude Code CLI** | 命令 `claude` 需在 `PATH` 中 | `npm install -g @anthropic-ai/claude-code` |
 | **Codex CLI** | 命令 `codex` 需在 `PATH` 中 | `npm install -g @openai/codex` |
 
-> 只安装其中一个工具也能正常使用——对应菜单项会在执行时报「不是内部或外部命令」，其余菜单项不受影响。
+> 只安装其中一个工具时，生成脚本会**只生成已安装工具对应的菜单项**；另一个工具的菜单项不会出现在注册表中，右键时也不可见。
+> 两个工具都未安装时，脚本不会生成任何 `.reg`，而是直接输出错误提示并退出。
 
 ---
 
