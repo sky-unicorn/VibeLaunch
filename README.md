@@ -15,6 +15,7 @@ VibeLaunch 通过修改 Windows 注册表，为资源管理器添加一个名为
   - **Claude Code**（Anthropic）—— 新建会话 / 恢复上次会话（`claude -c`）
   - **Codex**（OpenAI）—— 新建会话 / 恢复上次会话（`codex resume --last`）
 - 🔍 **按需生成菜单项**：生成脚本会检测 `claude` 和 `codex` 是否在 PATH 中，**只为已安装的工具生成对应子菜单**。只装 Claude 就只出现 Claude 的菜单项，只装 Codex 同理；两者都未安装则直接报错退出，不生成任何菜单。
+- 🖥️ **智能终端**：右键启动时**优先用 PowerShell 打开**——先找 `pwsh.exe`（PowerShell 7+），再找 `powershell.exe`（Windows PowerShell 5.1，Win10/11 自带），两者都不可用时才回退到 `cmd.exe`。PowerShell 下用 `Set-Location -LiteralPath '%V'` 定位目录，对含空格/特殊字符的路径更稳。
 - 🪟 **强制经典菜单**：自动应用 Windows 11 经典右键菜单补丁（CLSID `{86ca1aa0-...}`），绕过「显示更多选项」，让自定义菜单默认可见。
 - 🔁 **一键卸载**：附带 `remove` 脚本，干净还原所有注册表项。
 - 🔧 **脚本化生成**：所有 `.reg` 文件均由 PowerShell 脚本动态生成，便于按需定制菜单项。
@@ -61,6 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
   - **Windows 11**：生成的 `.reg` 包含经典右键菜单补丁（CLSID `{86ca1aa0-…}`），让自定义菜单默认可见。
   - **Windows 10**：自动**跳过**该补丁（Win10 本就是经典菜单，无需此键），生成的 `.reg` 干净无残留。
 - **已安装工具**：检测 `claude` / `codex` 是否在 PATH 中，只为已安装的工具生成对应子项；两者都未安装时报错退出。
+- **启动终端**：优先 `pwsh.exe`（PowerShell 7+），其次 `powershell.exe`（5.1），都没有时才用 `cmd.exe`；选中的终端决定菜单命令的写法与图标。
 
 输出文件位于脚本同级目录（`add-vibe-coding-menu.reg` / `remove-vibe-coding-menu.reg`），随后按方式一导入即可。默认输出路径写在脚本里的 `$outputDir`，如需修改请改那里。
 
@@ -70,16 +72,21 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 
 展开「通过 Vibe Coding 打开」后，出现的子项**取决于本机已安装哪些工具**。下表列出了完整情况；实际只会看到其中已安装工具对应的那几行：
 
-| 菜单项 | 实际执行的命令 | 需要安装 |
+| 菜单项 | 实际执行的命令（PowerShell 优先） | 需要安装 |
 | --- | --- | --- |
-| 新建会话 (claude) | `cmd.exe /k "pushd "%V" & claude"` | Claude Code |
-| 恢复会话 (claude -c) | `cmd.exe /k "pushd "%V" & claude -c"` | Claude Code |
-| 新建会话 (codex) | `cmd.exe /k "pushd "%V" & codex"` | Codex CLI |
-| 恢复会话 (codex resume --last) | `cmd.exe /k "pushd "%V" & codex resume --last"` | Codex CLI |
+| 新建会话 (claude) | `powershell.exe -NoExit -Command "Set-Location -LiteralPath '%V'; claude"` | Claude Code |
+| 恢复会话 (claude -c) | `powershell.exe -NoExit -Command "Set-Location -LiteralPath '%V'; claude -c"` | Claude Code |
+| 新建会话 (codex) | `powershell.exe -NoExit -Command "Set-Location -LiteralPath '%V'; codex"` | Codex CLI |
+| 恢复会话 (codex resume --last) | `powershell.exe -NoExit -Command "Set-Location -LiteralPath '%V'; codex resume --last"` | Codex CLI |
+
+> 上表为检测到 **PowerShell** 时的命令形式。命令前缀会随终端探测结果变化：
+> - **PowerShell 7+（`pwsh.exe`）**：`pwsh.exe -NoExit -Command "Set-Location -LiteralPath '%V'; <工具>"`
+> - **Windows PowerShell 5.1（`powershell.exe`）**：`powershell.exe -NoExit -Command "Set-Location -LiteralPath '%V'; <工具>"`
+> - **无 PowerShell 时回退到 CMD**：`cmd.exe /k "pushd "%V" & <工具>"`
 
 > 子菜单项的序号（`01`、`02`…）由生成脚本按检测到的工具**自动从 01 连续递增**，因此只装一个工具时不会出现跳号。
 
-> `%V` 会被 Windows 替换为右键目标文件夹的路径，`pushd` 将其设为命令行工作目录。
+> `%V` 会被 Windows 替换为右键目标文件夹的路径；PowerShell 下由 `Set-Location -LiteralPath` 切到该目录，CMD 下由 `pushd` 切换。
 
 菜单通过注册表注册到两个位置，覆盖两种右键场景：
 - `Directory\Background\shell\ClaudeCode` —— 右键**文件夹空白处**
@@ -92,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 | 依赖 | 说明 | 安装方式 |
 | --- | --- | --- |
 | **操作系统** | Windows 10 / Windows 11 | — |
-| **PowerShell** | 用于运行 `.ps1` 生成脚本（直接导入 `.reg` 则不需要） | 系统自带 |
+| **PowerShell** | 既是右键启动的**首选终端**（缺失时自动回退到 `cmd.exe`），也用于运行 `.ps1` 生成脚本 | Win10/11 自带 5.1 |
 | **Claude Code CLI** | 命令 `claude` 需在 `PATH` 中 | `npm install -g @anthropic-ai/claude-code` |
 | **Codex CLI** | 命令 `codex` 需在 `PATH` 中 | `npm install -g @openai/codex` |
 

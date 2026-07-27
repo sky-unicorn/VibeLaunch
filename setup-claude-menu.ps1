@@ -6,6 +6,9 @@
 #   - Whether `claude` (Claude Code) and/or `codex` (Codex CLI) are on PATH.
 #     Only menu items for installed tools are generated.
 #     If neither is found, the script exits with an error.
+#   - Which terminal to launch: prefers PowerShell 7+ (pwsh.exe), then
+#     Windows PowerShell 5.1 (powershell.exe), and only falls back to
+#     cmd.exe when no PowerShell is available.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File .\setup-claude-menu.ps1
 
@@ -66,6 +69,44 @@ if ($isWin11) {
     Write-Host ("Detected: Windows 10 (Build {0}) - classic-menu patch SKIPPED (not needed)." -f $osBuild) -ForegroundColor Cyan
 }
 
+# ---- Detect terminal: prefer PowerShell 7+ (pwsh), then Windows PowerShell 5.1
+#      (powershell.exe, built into Win10/11), fall back to cmd.exe only when
+#      neither PowerShell is present. ----
+$pwshCmd  = Get-Command 'pwsh'       -ErrorAction SilentlyContinue
+$winPsCmd = Get-Command 'powershell' -ErrorAction SilentlyContinue
+
+if ($pwshCmd) {
+    $termExe  = 'pwsh.exe'
+    $termKind = 'pwsh'        # PowerShell 7+ style
+} elseif ($winPsCmd) {
+    $termExe  = 'powershell.exe'
+    $termKind = 'powershell'  # Windows PowerShell 5.1 style (same CLI flags)
+} else {
+    $termExe  = 'cmd.exe'
+    $termKind = 'cmd'
+}
+
+switch ($termKind) {
+    'pwsh'       { $termLabel = 'PowerShell 7+ (pwsh.exe)' }
+    'powershell' { $termLabel = 'Windows PowerShell 5.1 (powershell.exe)' }
+    'cmd'        { $termLabel = 'Command Prompt (cmd.exe) - PowerShell NOT found' }
+}
+Write-Host ("Terminal: {0}" -f $termLabel) -ForegroundColor Cyan
+
+# ---- Build the menu command line for a given tool, using the detected terminal. ----
+#   CMD : cmd.exe /k "pushd "%V" & <tool>"
+#   PS  : <exe> -NoExit -Command "Set-Location -LiteralPath '%V'; <tool>"
+# The raw command is then escaped for .reg (backslash -> \\, double-quote -> \").
+function New-ToolCommand([string]$tool) {
+    if ($termKind -eq 'cmd') {
+        $raw = "cmd.exe /k `"pushd `"%V`" & $tool`""
+    } else {
+        $raw = "$termExe -NoExit -Command `"Set-Location -LiteralPath '%V'; $tool`""
+    }
+    $esc = $raw -replace '\\', '\\' -replace '"', '\"'
+    return '@="' + $esc + '"'
+}
+
 # ---- Build the list of sub-menu items based on what is installed ----
 $subItems = [System.Collections.ArrayList]@()
 $seq = 1
@@ -73,12 +114,12 @@ $seq = 1
 if ($hasClaude) {
     $key = '{0:D2}open' -f $seq
     $subItems.AddRange(@(
-        @{ Key = $key; Label = $newSession;         Command = '@="cmd.exe /k \"pushd \"%V\" & claude\""' }
+        @{ Key = $key; Label = $newSession;         Command = (New-ToolCommand 'claude') }
     ))
     $seq++
     $key = '{0:D2}resume' -f $seq
     $subItems.AddRange(@(
-        @{ Key = $key; Label = $resumeSession;      Command = '@="cmd.exe /k \"pushd \"%V\" & claude -c\""' }
+        @{ Key = $key; Label = $resumeSession;      Command = (New-ToolCommand 'claude -c') }
     ))
     $seq++
 }
@@ -86,12 +127,12 @@ if ($hasClaude) {
 if ($hasCodex) {
     $key = '{0:D2}codex' -f $seq
     $subItems.AddRange(@(
-        @{ Key = $key; Label = $newCodexSession;     Command = '@="cmd.exe /k \"pushd \"%V\" & codex\""' }
+        @{ Key = $key; Label = $newCodexSession;     Command = (New-ToolCommand 'codex') }
     ))
     $seq++
     $key = '{0:D2}codexresume' -f $seq
     $subItems.AddRange(@(
-        @{ Key = $key; Label = $resumeCodexSession;  Command = '@="cmd.exe /k \"pushd \"%V\" & codex resume --last\""' }
+        @{ Key = $key; Label = $resumeCodexSession;  Command = (New-ToolCommand 'codex resume --last') }
     ))
     $seq++
 }
@@ -117,7 +158,7 @@ foreach ($base in @('Directory\Background\shell\ClaudeCode', 'Directory\shell\Cl
         "[$fullPath]"
         "`"MUIVerb`"=`"$openMenu`""
         "`"subcommands`"=`"`""
-        "`"Icon`"=`"cmd.exe`""
+        "`"Icon`"=`"$termExe`""
         ''
     ))
 
